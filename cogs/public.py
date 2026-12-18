@@ -8,7 +8,8 @@ from discord.ext import commands
 import charts
 import embeds
 import views
-from actions import add_player
+import config
+from actions import add_player, verification_required
 
 
 async def team_autocomplete(interaction: discord.Interaction, current: str):
@@ -94,10 +95,11 @@ class Public(commands.Cog):
         await interaction.response.send_message(embed=embeds.rules(self.db, self.engine))
 
     @app_commands.command(name="join", description="Join a team (you can only join one)")
-    @app_commands.describe(team="Team to join", minecraft_name="Your Minecraft username")
+    @app_commands.describe(team="Team to join", minecraft_name="Your Minecraft username (not needed when sign-in is on)")
     @app_commands.autocomplete(team=team_autocomplete)
     async def join(self, interaction: discord.Interaction, team: str | None = None, minecraft_name: str | None = None):
-        if not team or not minecraft_name:
+        verify = verification_required(self.bot)
+        if not team or (not minecraft_name and not verify):
             return await views.open_join_menu(interaction)
         blocked = views.join_blocker(interaction)
         if blocked:
@@ -105,6 +107,10 @@ class Public(commands.Cog):
         t = self.db.team_by_name(team)
         if not t:
             return await interaction.response.send_message(f"No team called **{team}**.", ephemeral=True)
+        if t["size"] >= config.MAX_TEAM_SIZE:
+            return await interaction.response.send_message(f"**{t['name']}** is full.", ephemeral=True)
+        if verify:  # your account comes from the Wynncraft sign-in, not a typed name
+            return await views.start_sign_in(interaction, "join", t)
         await interaction.response.defer(ephemeral=True, thinking=True)
         msg = await add_player(self.bot, interaction.guild, t, minecraft_name, interaction.user, self_join=True)
         await interaction.followup.send(msg, ephemeral=True)
@@ -112,6 +118,15 @@ class Public(commands.Cog):
             await self.engine.announce(discord.Embed(
                 description=f"➕ {interaction.user.mention} joined **{t['name']}** as **{minecraft_name}**",
                 color=t["color"]))
+
+    @app_commands.command(name="verify", description="Prove your Minecraft account is yours by signing in with Wynncraft")
+    async def verify(self, interaction: discord.Interaction):
+        if not self.bot.oauth.enabled:
+            return await interaction.response.send_message("Wynncraft sign-in isn't set up on this server.", ephemeral=True)
+        me = self.db.player_by_discord(interaction.user.id)
+        if me and me["verified"]:
+            return await interaction.response.send_message(f"🔐 You're already verified as **{me['username']}**.", ephemeral=True)
+        await views.start_sign_in(interaction, "verify")
 
     @app_commands.command(name="predict", description="Predict who earns the most XP this round")
     @app_commands.describe(player="Your pick (leave empty to choose from a menu)")

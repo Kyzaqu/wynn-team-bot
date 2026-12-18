@@ -10,6 +10,15 @@ from utils import fmt_xp, medal
 BLURPLE = 0x5865F2
 
 
+def comp_name(db) -> str:
+    return db.get("competition_name") or config.DEFAULT_COMPETITION_NAME
+
+
+def branded(db, e: discord.Embed) -> discord.Embed:
+    """Put the competition's name in small text above the title."""
+    return e.set_author(name=comp_name(db))
+
+
 def last_checked(db, e):
     last = db.get("last_poll")
     if last:
@@ -50,7 +59,7 @@ def chunk_fields(e, title, lines):
 # ---------- standings ----------
 def leaderboard(db, engine):
     teams = db.teams()
-    e = discord.Embed(title="🏆 Team leaderboard", color=teams[0]["color"] if teams else BLURPLE)
+    e = branded(db, discord.Embed(title="🏆 Team leaderboard", color=teams[0]["color"] if teams else BLURPLE))
     if not teams:
         e.description = "No teams yet."
         return e
@@ -73,14 +82,14 @@ def leaderboard(db, engine):
 def round_race(db, engine, top_n=10):
     rnd = db.current_round()
     if not rnd or not engine.active:
-        return discord.Embed(title="⏱️ No round running", description="The competition isn't running right now.",
-                             color=0x99AAB5)
+        return branded(db, discord.Embed(title="⏱️ No round running", color=0x99AAB5,
+                                         description=f"{comp_name(db)} isn't running right now."))
     gains = db.round_gains(rnd["id"])
     teams = {t["id"]: t for t in db.teams()}
     lock = prediction_lock_time(rnd)
     pred_note = f" · 🔮 predictions close <t:{lock}:R>" if time.time() < lock else ""
-    e = discord.Embed(title=f"⏱️ Round {rnd['number']}", color=BLURPLE,
-                      description=f"Ends <t:{rnd['ends_at']}:R> · most XP wins a point for their team{pred_note}")
+    e = discord.Embed(title=f"⏱️ Round {rnd['number']}", color=BLURPLE).set_author(name=comp_name(db))
+    e.description = f"Ends <t:{rnd['ends_at']}:R> · most XP wins a point for their team{pred_note}"
     top = [g for g in gains if g["gained"] > 0][:top_n]
     e.add_field(name="Top earners this round", inline=False, value="\n".join(
         f"{medal(i)} **{g['username']}** · {teams[g['team_id']]['name']} · {fmt_xp(g['gained'])}"
@@ -123,7 +132,8 @@ def team(db, t):
         status = "🟢" if p["online"] else "⚫"
         mention = f" <@{p['discord_id']}>" if p["discord_id"] else ""
         hidden = " ⚠️ *hidden*" if not p["visible"] else ""
-        lines.append(f"{status} **{p['username']}**{mention}{hidden}\n"
+        lock = " 🔐" if p["verified"] else ""
+        lines.append(f"{status} **{p['username']}**{lock}{mention}{hidden}\n"
                      f"  Round: {fmt_xp(rxp.get(p['uuid'], 0))} · Total: {fmt_xp(p['total_gained'])} · "
                      f"Wins: {p['round_wins']} {badges(db, 'p:' + p['uuid'], 8)}")
     e.add_field(name=f"Players ({len(members)}/{config.MAX_TEAM_SIZE})", value="\n".join(lines) or "*none*", inline=False)
@@ -152,7 +162,9 @@ def player(db, p):
     everyone = sorted(db.players(), key=lambda x: -x["total_gained"])
     overall_rank = [x["uuid"] for x in everyone].index(p["uuid"])
     where = ("🟢 online" + (f" on {p['server']}" if p["server"] else "")) if p["online"] else "⚫ offline"
-    e = discord.Embed(title=p["username"], color=t["color"], description=f"Team **{t['name']}** · {where}")
+    e = discord.Embed(title=p["username"] + (" 🔐" if p["verified"] else ""), color=t["color"],
+                      description=f"Team **{t['name']}** · {where}"
+                                  + ("\n🔐 Verified Wynncraft account" if p["verified"] else "\n-# Not verified · `/verify`"))
     e.set_thumbnail(url=f"https://mc-heads.net/avatar/{p['uuid']}/64")
     if rnd:
         gains = [g for g in db.round_gains(rnd["id"]) if g["gained"] > 0]
@@ -232,7 +244,7 @@ def achievements_player(db, p):
 
 def history(db):
     rounds = db.past_rounds(15)
-    e = discord.Embed(title="📜 Round history", color=BLURPLE)
+    e = branded(db, discord.Embed(title="📜 Round history", color=BLURPLE))
     e.description = "\n".join(
         f"**Round {r['number']}** · " + (f"{r['winner_name']} ({r['team_name']}) · {fmt_xp(r['winner_gain'])}"
                                         if r["winner_name"] else "no winner")
@@ -242,7 +254,7 @@ def history(db):
 
 def rules(db, engine):
     hours, total = engine.round_hours, engine.rounds_total
-    return discord.Embed(title="📖 How it works", color=BLURPLE, description=(
+    return discord.Embed(title=f"📖 How {comp_name(db)} works", color=BLURPLE, description=(
         f"• Teams of up to **{config.MAX_TEAM_SIZE}** compete over rounds of **{hours:g} hours**"
         + (f" (**{total} rounds** in total)" if total else "") + ".\n"
         f"• The bot checks everyone's Wynncraft combat XP every {config.POLL_MINUTES:g} minutes.\n"
@@ -251,6 +263,9 @@ def rules(db, engine):
         "• **Bounties** and **team challenges** posted by the admins award extra points.\n"
         "• The team with the most points at the end wins.\n"
         "• Join a team with `/join` or the **Join a team** button. You can only be on one team.\n"
+        + ("• Joining needs a Wynncraft sign-in, so nobody can claim an account that isn't theirs. 🔐 = verified. "
+           "Already on a team? Use `/verify`.\n" if engine.bot.oauth.enabled and db.get("require_verification", "1") == "1" else "")
+        +
         "• **Predictions**: pick the round winner before predictions close. Correct picks climb the "
         "`/predictions` leaderboard (they don't give team points).\n"
         "• Achievements are for bragging rights. See `/achievements`.\n"
@@ -339,7 +354,7 @@ def predictions(db, viewer_id=None):
 def scoreboard(db, engine):
     teams = db.teams()
     rnd, rxp = round_xp(db)
-    e = discord.Embed(title="📊 Live scoreboard", color=teams[0]["color"] if teams else BLURPLE)
+    e = discord.Embed(title=f"📊 {comp_name(db)} · Live scoreboard", color=teams[0]["color"] if teams else BLURPLE)
     lines = []
     for i, t in enumerate(teams):
         txp = sum(rxp.get(p["uuid"], 0) for p in db.players(t["id"]))

@@ -29,4 +29,22 @@ PREDICTION_LOCK_FRACTION = float(os.getenv("PREDICTION_LOCK_FRACTION", "0.5"))
 # Minimum minutes between overtake DMs to the same person.
 ALERT_COOLDOWN_MINUTES = float(os.getenv("ALERT_COOLDOWN_MINUTES", "20"))
 
+# --- Wynncraft sign-in (optional; see README "Account verification") ---
+# The authorization URL from your Wynncraft OAuth2 application's URL generator.
+WYNN_OAUTH_URL = os.getenv("WYNN_OAUTH_URL", "").strip()
+# Application Secret (private apps). Leave empty for a Public Application.
+WYNN_OAUTH_SECRET = os.getenv("WYNN_OAUTH_SECRET", "").strip()
+# Only needed if the generated URL doesn't contain them.
+WYNN_OAUTH_CLIENT_ID = os.getenv("WYNN_OAUTH_CLIENT_ID", "").strip()
+WYNN_OAUTH_REDIRECT_URI = os.getenv("WYNN_OAUTH_REDIRECT_URI", "").strip()
+# Automatic mode: the bot runs a small web server on this port to receive sign-ins.
+# 0 = code mode (players paste a code from your callback page).
+OAUTH_WEB_PORT = int(os.getenv("OAUTH_WEB_PORT", "0") or 0)
+OAUTH_WEB_HOST = os.getenv("OAUTH_WEB_HOST", "0.0.0.0")
+# How long a sign-in link stays valid, in minutes.
+OAUTH_LINK_MINUTES = 10
+
+# Shown on the scoreboard and announcements. Change it in Discord with /admin name.
+DEFAULT_COMPETITION_NAME = os.getenv("COMPETITION_NAME", "The Ascension Cup")
+
 MAX_LEVEL = 106

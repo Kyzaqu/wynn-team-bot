@@ -79,7 +79,7 @@ CREATE INDEX IF NOT EXISTS history_idx ON history(kind, ref, ts);
 """
 
 # Columns added after the first version; applied to older databases on startup.
-MIGRATIONS = [("teams", "role_id", "INTEGER")]
+MIGRATIONS = [("teams", "role_id", "INTEGER"), ("players", "verified", "INTEGER NOT NULL DEFAULT 0")]
 
 
 class DB:
@@ -169,6 +169,11 @@ class DB:
     def add_player(self, uuid, username, team_id, discord_id=None):
         self.x("INSERT INTO players(uuid,username,team_id,discord_id) VALUES(?,?,?,?)",
                (uuid, username, team_id, discord_id))
+
+    def set_discord(self, uuid, discord_id, verified=None):
+        self.x("UPDATE players SET discord_id=? WHERE uuid=?", (discord_id, uuid))
+        if verified is not None:
+            self.x("UPDATE players SET verified=? WHERE uuid=?", (int(verified), uuid))
 
     def move_player(self, uuid, team_id):
         self.x("UPDATE players SET team_id=? WHERE uuid=?", (team_id, uuid))

@@ -174,6 +174,32 @@ class Admin(commands.Cog):
         self.db.set("joining", 1 if open else 0)
         await interaction.response.send_message("🔓 Joining is **open**." if open else "🔒 Joining is **closed**.")
 
+    @admin.command(name="verification", description="Require Wynncraft sign-in for self-joining")
+    async def verification(self, interaction: discord.Interaction, required: bool):
+        if required and not self.bot.oauth.enabled:
+            return await interaction.response.send_message(
+                "Wynncraft sign-in isn't set up yet. Add WYNN_OAUTH_URL to .env first (see the README).", ephemeral=True)
+        self.db.set("require_verification", 1 if required else 0)
+        unverified = [p["username"] for p in self.db.players() if not p["verified"]]
+        msg = ("🔐 Players must now sign in with Wynncraft to join." if required
+               else "🔓 Players can join by typing their Minecraft name (no sign-in).")
+        if required and unverified:
+            msg += (f"\n{len(unverified)} current player(s) aren't verified: {', '.join(unverified[:20])}. "
+                    "They can verify with `/verify`.")
+        await interaction.response.send_message(msg)
+
+    @admin.command(name="name", description="Rename the competition (shown on the scoreboard and announcements)")
+    @app_commands.describe(name="For example: The Ascension Cup, or The Ascension Cup II for a second season")
+    async def name(self, interaction: discord.Interaction, name: app_commands.Range[str, 2, 60]):
+        name = " ".join(name.split())
+        self.db.set("competition_name", name)
+        await interaction.response.send_message(f"🏷️ The competition is now called **{name}**.")
+        await self.engine.update_scoreboard()
+        try:
+            await self.bot.update_presence()
+        except Exception:
+            pass
+
     # ---------- channels ----------
     @admin.command(name="channel", description="Set the channel for results, alerts and achievements")
     async def channel(self, interaction: discord.Interaction, channel: discord.TextChannel):
@@ -255,7 +281,8 @@ class Admin(commands.Cog):
             try:
                 data = await self.engine.api.get_player(p["uuid"])
                 ok = data["visible"]
-                lines.append(f"{'✅' if ok else '⚠️'} {p['username']}" + ("" if ok else " — character data hidden"))
+                lines.append(f"{'✅' if ok else '⚠️'} {p['username']}" + ("" if ok else " — character data hidden")
+                             + (" · 🔐 verified" if p["verified"] else " · not verified"))
             except WynnError as e:
                 lines.append(f"❌ {p['username']} — {e}")
             await asyncio.sleep(config.REQUEST_DELAY)

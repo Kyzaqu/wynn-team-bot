@@ -8,6 +8,7 @@ import actions
 import charts
 import config
 import embeds
+from oauth import OAuthError
 
 EPHEMERAL_TIMEOUT = 600  # menus opened from a button stop responding after 10 minutes
 
@@ -241,6 +242,8 @@ class JoinView(discord.ui.View):
         if blocked:
             return await i.response.edit_message(content=blocked, view=None)
         team = _db(i).team(int(i.data["values"][0]))
+        if actions.verification_required(i.client):
+            return await start_sign_in(i, "join", team, edit=True)
         await i.response.send_modal(JoinModal(team["id"], team["name"]))
 
 
@@ -251,7 +254,8 @@ async def open_join_menu(i: discord.Interaction):
     db = _db(i)
     if not any(t["size"] < config.MAX_TEAM_SIZE for t in db.teams()):
         return await i.response.send_message("Every team is full (or there are no teams yet).", ephemeral=True)
-    await i.response.send_message("Which team do you want to join? **You can only join one**, so choose carefully.",
+    note = " You'll sign in with Wynncraft next to prove your account." if actions.verification_required(i.client) else ""
+    await i.response.send_message("Which team do you want to join? **You can only join one**, so choose carefully." + note,
                                   view=JoinView(db), ephemeral=True)
 
 
@@ -278,3 +282,65 @@ class ChartView(discord.ui.View):
         value = i.data["values"][0]
         kind, _, tid = value.partition(":")
         await send_chart(i, kind, int(tid) if tid else None)
+
+
+# ---------- Wynncraft sign-in ----------
+def sign_in_embed(bot, purpose, team=None):
+    what = f"join **{team['name']}**" if purpose == "join" and team else "verify your account"
+    steps = ["1. Press **Sign in with Wynncraft** and log in on wynncraft.com.",
+             "2. Approve Grindkeeper. It only asks for your account identity, nothing else."]
+    if bot.oauth.automatic:
+        steps.append("3. That's it: you'll be linked automatically and get a message here.")
+    else:
+        steps += ["3. You'll land on a page with a code. Press **Copy**.",
+                  "4. Come back here, press **Enter code**, and paste it."]
+    return discord.Embed(
+        title="🔐 Sign in with Wynncraft",
+        description=(f"To {what}, prove which Minecraft account is yours.\n\n" + "\n".join(steps)
+                     + f"\n\n-# The link works once and expires in {config.OAUTH_LINK_MINUTES} minutes. "
+                       "Your Minecraft account is the primary one on your Wynncraft account."),
+        color=0x57F287)
+
+
+class SignInView(discord.ui.View):
+    def __init__(self, url: str, code_mode: bool):
+        super().__init__(timeout=config.OAUTH_LINK_MINUTES * 60)
+        self.remove_item(self.enter_code)  # re-added after the link so the sign-in button comes first
+        self.add_item(discord.ui.Button(label="Sign in with Wynncraft", emoji="🔐", url=url))
+        if code_mode:
+            self.add_item(self.enter_code)
+
+    @discord.ui.button(label="Enter code", emoji="📋", style=discord.ButtonStyle.primary)
+    async def enter_code(self, i: discord.Interaction, _):
+        await i.response.send_modal(CodeModal())
+
+
+class CodeModal(discord.ui.Modal, title="Paste your sign-in code"):
+    code = discord.ui.TextInput(label="Code from the sign-in page", style=discord.TextStyle.paragraph,
+                                placeholder="Paste the whole code here", max_length=1000)
+
+    async def on_submit(self, i: discord.Interaction):
+        await i.response.defer(ephemeral=True, thinking=True)
+        bot = i.client
+        code, state = bot.oauth.split_pasted(str(self.code))
+        attempt = bot.oauth.take_for_user(i.user.id, state)
+        if not attempt or not code:
+            return await i.followup.send("That code doesn't match a sign-in you started, or it expired. "
+                                         "Press the join or verify button again to get a fresh link.", ephemeral=True)
+        try:
+            profiles = await bot.oauth.identify(code, attempt)
+            ok, msg = await actions.complete_sign_in(bot, attempt, profiles)
+        except OAuthError as e:
+            msg = f"⚠️ {e}"
+        await i.followup.send(msg, ephemeral=True)
+
+
+async def start_sign_in(i: discord.Interaction, purpose: str, team=None, edit=False):
+    bot = i.client
+    url = bot.oauth.start(i.user.id, i.guild.id if i.guild else None, purpose,
+                          team["id"] if team else None, interaction=None if not bot.oauth.automatic else i)
+    embed, view = sign_in_embed(bot, purpose, team), SignInView(url, code_mode=not bot.oauth.automatic)
+    if edit:
+        await i.response.edit_message(content=None, embed=embed, view=view)
+    else:
+        await i.response.send_message(embed=embed, view=view, ephemeral=True)

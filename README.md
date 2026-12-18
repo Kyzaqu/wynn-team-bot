@@ -52,7 +52,9 @@ by themselves. You can still move them with `/admin player-move`.
 | `/admin team-create` / `team-delete` | Create or delete a team (and its role) |
 | `/admin team-role` | Use an existing role for a team, or recreate a deleted one |
 | `/admin player-add` / `player-remove` / `player-move` | Manage rosters by hand |
+| `/admin name` | Rename the competition (default: The Ascension Cup) |
 | `/admin joining` | Open or close self-joining |
+| `/admin verification` | Require (or stop requiring) Wynncraft sign-in to join |
 | `/admin channel` | Where announcements go |
 | `/admin scoreboard` | Post the live scoreboard in a channel |
 | `/admin start` / `stop` | Start (resets scores) or end the competition |
@@ -101,6 +103,7 @@ The scoreboard panel's buttons (or `/menu`) give private answers that only you c
 | 📈 Charts | `/chart` | Progress charts |
 | 🔔 Alerts | `/alerts` | DMs when someone overtakes you |
 | ➕ Join a team | `/join` | Sign up (one team only) |
+| | `/verify` | Prove your Minecraft account is yours (🔐) |
 
 Also: `/compare` (two teams head to head), `/history` (past round winners), `/rules`.
 
@@ -111,6 +114,69 @@ halfway through the round. Correct picks climb the `/predictions` leaderboard, w
 with a 🚨 in the final hour. With 🔔 Alerts on, you also get a DM when someone passes you, at most once every 20 minutes.
 
 **Charts:** team points over time, team XP over time, XP per round by team, and each team's players.
+
+## Account verification (Wynncraft sign-in)
+
+Optional, but recommended. Without it, anyone could type someone else's Minecraft name and claim
+their XP. With it, joining means signing in with Wynncraft, and the bot only accepts the Minecraft
+account Wynncraft says belongs to that person.
+
+- Joining asks players to **Sign in with Wynncraft** instead of typing a name. They're marked 🔐.
+- Players already on a team (for example, added by an admin) can run `/verify`.
+- If someone claimed an account that isn't theirs, the real owner just verifies: the spot, the team
+  role and the account pass to them, and the feed channel announces the correction.
+- An account that's already verified can't be taken by anyone else.
+- The bot only asks for the `identify` permission. It uses the sign-in once to read which Minecraft
+  account is yours, then throws the access token away. Nothing else about your account is stored.
+- `/admin player-add` still works without sign-in (admins are trusted); those players show as not verified.
+
+There are two ways to run it. **Code mode** works anywhere, including a home PC. **Automatic mode**
+skips the copy-paste but needs the bot reachable from the internet over https.
+
+### Code mode (recommended)
+
+After approving on Wynncraft, players land on a small page in this repository (`docs/callback.html`,
+hosted free on GitHub Pages) that shows a code. They copy it and paste it into Discord. The code is
+useless to anyone else: only your bot holds the secret that redeems it.
+
+1. **Publish the callback page.** On GitHub (the repository must be public for free GitHub Pages):
+   *Settings → Pages → Build and deployment → Source: Deploy from a branch*, branch `main`, folder
+   `/docs`, then *Save*. After a minute your page is live at
+   `https://YOUR-USERNAME.github.io/YOUR-REPO/callback.html`. Open it once to check: it should say
+   "Sign-in didn't finish" (that's expected without a code).
+2. **Create the Wynncraft application.** On wynncraft.com: *Account dashboard → My Applications →
+   Add application*.
+   - Name: `Grindkeeper`. Add a short description.
+   - Redirect URL: the callback page address from step 1, exactly.
+   - Scopes: tick **identify** only.
+   - **Public Application: off.** Copy the **Application Secret** before leaving the page; it's hidden afterwards.
+3. **Copy the generated URL.** In the application's URL generator, pick your redirect URL and copy the
+   generated authorization URL.
+4. **Add both to `.env`** and restart the bot:
+   ```
+   WYNN_OAUTH_URL=paste-the-generated-url
+   WYNN_OAUTH_SECRET=paste-the-application-secret
+   ```
+
+Sign-in is now required for joining. Turn it off or on with `/admin verification`. Ask existing
+players to run `/verify`; `/admin check` shows who has.
+
+If the generated URL doesn't include the application ID or redirect URL, add them yourself:
+`WYNN_OAUTH_CLIENT_ID=...` and `WYNN_OAUTH_REDIRECT_URI=...`.
+
+**Public Application instead?** Also works: turn it on and leave `WYNN_OAUTH_SECRET` empty. The bot
+always uses PKCE, which Wynncraft requires for public apps. A private app with a secret is slightly stronger.
+
+### Automatic mode (bot on a server)
+
+The bot runs its own little web page and links players the moment they approve, with no code to copy.
+You need an https address that reaches the bot, for example a VPS with a domain and a reverse proxy
+such as Caddy (`caddy reverse-proxy --from gk.yourdomain.com --to localhost:8080`), or a Cloudflare
+Tunnel to your domain.
+
+1. Create the Wynncraft application as above, with a redirect URL like `https://gk.yourdomain.com/wynn/callback`.
+2. In `.env`, set `WYNN_OAUTH_URL`, `WYNN_OAUTH_SECRET` and `OAUTH_WEB_PORT=8080` (the port your proxy forwards to).
+3. Restart. Visiting `https://gk.yourdomain.com/` should say "Grindkeeper is running."
 
 ## Achievements
 
@@ -150,13 +216,13 @@ Edit `achievements.py` to rename them or change thresholds. The XP targets are g
 - Ties for the most XP in a round give a point to each tied player's team.
 - If the bot is offline when a round ends, it scores that round as soon as it's back.
 - Wynncraft players can hide their character data. The bot can't count hidden XP, and it warns them when they join.
-- The bot can't check that a Minecraft name really belongs to the person who typed it. If someone claims an
-  account that isn't theirs, remove them with `/admin player-remove`.
+- Turn on **Account verification** (above) so nobody can claim a Minecraft account that isn't theirs.
 
 ## Settings (.env)
 
 | Setting | Default | Meaning |
 |---|---|---|
+| `COMPETITION_NAME` | The Ascension Cup | Starting name (`/admin name` overrides it) |
 | `POLL_MINUTES` | 10 | How often XP is checked |
 | `MAX_TEAM_SIZE` | 5 | Players per team |
 | `DEFAULT_ROUND_HOURS` | 24 | Round length if `/admin start` doesn't say |
@@ -164,3 +230,6 @@ Edit `achievements.py` to rename them or change thresholds. The XP targets are g
 | `PREDICTION_LOCK_FRACTION` | 0.5 | How far into a round predictions close |
 | `ALERT_COOLDOWN_MINUTES` | 20 | Minimum time between overtake DMs |
 | `WYNN_API_TOKEN` | — | Optional Wynncraft API token (higher rate limit) |
+| `WYNN_OAUTH_URL` | — | Turns on Wynncraft sign-in (see Account verification) |
+| `WYNN_OAUTH_SECRET` | — | Application Secret for a private Wynncraft application |
+| `OAUTH_WEB_PORT` | 0 | Port for automatic sign-in mode; 0 = code mode |

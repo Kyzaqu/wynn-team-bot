@@ -8,6 +8,7 @@ from discord.ext import commands
 import config
 from db import DB
 from engine import Engine
+from oauth import WynnOAuth
 from views import PanelView
 from wynn import WynnAPI
 
@@ -22,7 +23,9 @@ class CompetitionBot(commands.Bot):
         self.db = DB(config.DATABASE_PATH)
         self.api = WynnAPI(config.WYNN_API_TOKEN)
         self.engine = Engine(self, self.db, self.api)
+        self.oauth = WynnOAuth()
         self._loop_task = None
+        self._web = None
 
     async def setup_hook(self):
         self.add_view(PanelView())  # keeps scoreboard buttons working after restarts
@@ -37,15 +40,26 @@ class CompetitionBot(commands.Bot):
             synced = await self.tree.sync()
             log.info("Synced %d global commands (can take up to an hour to appear)", len(synced))
         self._loop_task = asyncio.create_task(self.engine.run_forever())
+        if self.oauth.automatic:
+            import web
+            self._web = await web.start(self)
+        elif self.oauth.enabled:
+            log.info("Wynncraft sign-in on (code mode): players paste a code from %s", self.oauth.redirect_uri)
 
     async def on_ready(self):
         log.info("Logged in as %s", self.user)
-        await self.change_presence(activity=discord.Game("Wynncraft · /menu"))
+        await self.update_presence()
+
+    async def update_presence(self):
+        from embeds import comp_name
+        await self.change_presence(activity=discord.Game(f"{comp_name(self.db)} · /menu"))
 
     async def close(self):
         if self._loop_task:
             self._loop_task.cancel()
         await self.api.close()
+        if self._web:
+            await self._web.cleanup()
         await super().close()
 
 

@@ -6,6 +6,7 @@ import time
 import discord
 
 import achievements as A
+from embeds import comp_name
 import config
 from utils import fmt_xp, medal
 
@@ -417,7 +418,7 @@ class Engine:
                 start, end = time.time(), time.time() + hours * 3600
             new = db.start_round(n + 1, start, end)
             await self.announce(discord.Embed(
-                title=f"⏱️ Round {new['number']} has started",
+                title=f"⏱️ {comp_name(db)} · Round {new['number']} has started",
                 description=f"Ends <t:{new['ends_at']}:R> (<t:{new['ends_at']}:f>). Most XP wins a point for their team!",
                 color=0x5865F2))
 
@@ -434,6 +435,7 @@ class Engine:
         if early:
             desc += "\n*(Round ended early by an admin.)*"
         e = discord.Embed(title=f"🏁 Round {rnd['number']} results", description=desc, color=color)
+        e.set_author(name=comp_name(self.db))
         top = [g for g in gains if g["gained"] > 0][:5]
         if top:
             e.add_field(name="Top earners", inline=False, value="\n".join(
@@ -469,7 +471,7 @@ class Engine:
             self.db.set("last_poll", int(now))
             self.db.record_history(now)
         await self.announce(discord.Embed(
-            title="🚀 The competition has started!",
+            title=f"🚀 {comp_name(self.db)} has started!",
             description=(f"Each round lasts **{round_hours:g} hours**"
                          + (f", for **{rounds_total} rounds**" if rounds_total else "")
                          + ". Whoever earns the most XP in a round wins a point for their team.\n"
@@ -489,10 +491,10 @@ class Engine:
         best = teams[0]["points"]
         champs = [t for t in teams if t["points"] == best]
         if len(champs) == 1:
-            desc = f"🏆 **{champs[0]['name']}** wins the competition with **{best} points**!"
+            desc = f"🏆 **{champs[0]['name']}** wins {comp_name(self.db)} with **{best} points**!"
         else:
             desc = "🤝 It's a tie between " + " and ".join(f"**{t['name']}**" for t in champs) + f" on **{best} points**!"
-        e = discord.Embed(title="🎉 The competition is over!", description=desc, color=champs[0]["color"])
+        e = discord.Embed(title=f"🎉 {comp_name(self.db)} is over!", description=desc, color=champs[0]["color"])
         e.add_field(name="Final standings", inline=False, value="\n".join(
             f"{medal(i)} **{t['name']}** · {t['points']} pts · {fmt_xp(t['total_gained'])} XP"
             for i, t in enumerate(teams)))
