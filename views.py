@@ -288,7 +288,7 @@ class ChartView(discord.ui.View):
 def sign_in_embed(bot, purpose, team=None):
     what = f"join **{team['name']}**" if purpose == "join" and team else "verify your account"
     steps = ["1. Press **Sign in with Wynncraft** and log in on wynncraft.com.",
-             "2. Approve Grindkeeper. It only asks for your account identity, nothing else."]
+             "2. Approve Emerald Ledger. It only asks for your account identity, nothing else."]
     if bot.oauth.automatic:
         steps.append("3. That's it: you'll be linked automatically and get a message here.")
     else:

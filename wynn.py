@@ -73,7 +73,7 @@ class WynnAPI:
 
     async def _get_session(self):
         if self._session is None or self._session.closed:
-            headers = {"User-Agent": "WynnTeamCompetitionBot/1.0"}
+            headers = {"User-Agent": "EmeraldLedgerBot/1.0"}
             if self.token:
                 headers["Authorization"] = f"Bearer {self.token}"
             self._session = aiohttp.ClientSession(

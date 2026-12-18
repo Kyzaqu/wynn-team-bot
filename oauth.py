@@ -113,7 +113,7 @@ class WynnOAuth:
         if self.secret:
             form["client_secret"] = self.secret
         timeout = aiohttp.ClientTimeout(total=20)
-        headers = {"User-Agent": "GrindkeeperBot/1.0"}
+        headers = {"User-Agent": "EmeraldLedgerBot/1.0"}
         async with aiohttp.ClientSession(timeout=timeout, headers=headers) as s:
             async with s.post(TOKEN_URL, data=form) as r:
                 body = await r.json(content_type=None) if r.content_length != 0 else {}

@@ -1,4 +1,6 @@
-# Wynncraft Team XP Competition Bot
+# Emerald Ledger
+
+A Discord bot for Wynncraft team XP competitions.
 
 Teams of up to 5 race to earn Wynncraft combat XP. The competition runs in rounds (24 hours by default).
 At the end of each round, the player who gained the most XP wins a point for their team. Admins can post
@@ -146,7 +148,7 @@ useless to anyone else: only your bot holds the secret that redeems it.
    "Sign-in didn't finish" (that's expected without a code).
 2. **Create the Wynncraft application.** On wynncraft.com: *Account dashboard → My Applications →
    Add application*.
-   - Name: `Grindkeeper`. Add a short description.
+   - Name: `Emerald Ledger`. Add a short description.
    - Redirect URL: the callback page address from step 1, exactly.
    - Scopes: tick **identify** only.
    - **Public Application: off.** Copy the **Application Secret** before leaving the page; it's hidden afterwards.
@@ -176,7 +178,7 @@ Tunnel to your domain.
 
 1. Create the Wynncraft application as above, with a redirect URL like `https://gk.yourdomain.com/wynn/callback`.
 2. In `.env`, set `WYNN_OAUTH_URL`, `WYNN_OAUTH_SECRET` and `OAUTH_WEB_PORT=8080` (the port your proxy forwards to).
-3. Restart. Visiting `https://gk.yourdomain.com/` should say "Grindkeeper is running."
+3. Restart. Visiting `https://gk.yourdomain.com/` should say "Emerald Ledger is running."
 
 ## Achievements
 

@@ -17,7 +17,7 @@ log = logging.getLogger("web")
 
 PAGE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Grindkeeper · {title}</title>
+<title>Emerald Ledger · {title}</title>
 <style>
   body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#1e1f22;color:#f2f3f5;
        font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}}
@@ -64,7 +64,7 @@ def make_app(bot) -> web.Application:
                     msg + ("\n\nYou can close this tab and go back to Discord." if ok else ""))
 
     async def health(_):
-        return web.Response(text="Grindkeeper is running.")
+        return web.Response(text="Emerald Ledger is running.")
 
     app = web.Application()
     app.router.add_get(path, callback)
