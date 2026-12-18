@@ -18,7 +18,7 @@ import config
 
 TOKEN_URL = "https://api.wynncraft.com/v3/oauth/token"
 ME_URL = "https://api.wynncraft.com/v3/oauth/me"
-OWN_PARAMS = {"state", "code_challenge", "code_challenge_method"}
+OWN_PARAMS = {"state", "code_challenge", "code_challenge_method", "code_challenge_type"}
 
 
 class OAuthError(Exception):
@@ -71,8 +71,10 @@ class WynnOAuth:
         self.pending[state] = {"state": state, "discord_id": discord_id, "guild_id": guild_id, "purpose": purpose,
                                "team_id": team_id, "verifier": verifier, "created": time.time(),
                                "interaction": interaction}
+        # Wynncraft's docs name it code_challenge_method, but its sign-in page asks for
+        # code_challenge_type, so send both.
         query = urlencode({**self._params, "state": state, "code_challenge": challenge,
-                           "code_challenge_method": "S256"})
+                           "code_challenge_method": "S256", "code_challenge_type": "S256"})
         return urlunsplit((self._base.scheme, self._base.netloc, self._base.path, query, ""))
 
     def _cleanup(self):
