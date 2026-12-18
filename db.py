@@ -80,7 +80,9 @@ CREATE INDEX IF NOT EXISTS history_idx ON history(kind, ref, ts);
 
 # Columns added after the first version; applied to older databases on startup.
 MIGRATIONS = [("teams", "role_id", "INTEGER"), ("players", "verified", "INTEGER NOT NULL DEFAULT 0"),
-              ("teams", "milestones", "INTEGER NOT NULL DEFAULT 0"), ("players", "passes", "INTEGER NOT NULL DEFAULT 0")]
+              ("teams", "milestones", "INTEGER NOT NULL DEFAULT 0"), ("players", "passes", "INTEGER NOT NULL DEFAULT 0"),
+              ("teams", "text_channel_id", "INTEGER"), ("teams", "voice_channel_id", "INTEGER"),
+              ("teams", "channels_owned", "INTEGER NOT NULL DEFAULT 0")]
 
 
 class DB:
@@ -145,6 +147,10 @@ class DB:
         self.x("UPDATE teams SET points=points+? WHERE id=?", (amount, team_id))
         self.x("INSERT INTO point_log(team_id,amount,reason,ts) VALUES(?,?,?,?)",
                (team_id, amount, reason, int(time.time())))
+
+    def set_team_channels(self, team_id, text_id, voice_id, owned):
+        self.x("UPDATE teams SET text_channel_id=?, voice_channel_id=?, channels_owned=? WHERE id=?",
+               (text_id, voice_id, int(owned), team_id))
 
     def set_team_role(self, team_id, role_id):
         self.x("UPDATE teams SET role_id=? WHERE id=?", (role_id, team_id))

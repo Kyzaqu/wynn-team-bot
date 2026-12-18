@@ -10,6 +10,8 @@ log = logging.getLogger("actions")
 
 ROLE_HELP = ("Give the bot the **Manage Roles** permission and drag its role above the team roles "
              "in Server Settings → Roles.")
+CHANNEL_HELP = "Give the bot the **Manage Channels** permission in Server Settings → Roles."
+CATEGORY_NAME = "Teams"
 
 
 async def ensure_team_role(guild: discord.Guild, db, team) -> tuple[discord.Role | None, str | None]:
@@ -55,6 +57,137 @@ async def remove_team_role(guild, db, discord_id, team) -> None:
 
 def verification_required(bot) -> bool:
     return bot.oauth.enabled and bot.db.get("require_verification", "1") == "1"
+
+
+# ---------- team channels ----------
+def _slug(name: str) -> str:
+    out = "".join(c.lower() if c.isalnum() else "-" for c in name)
+    while "--" in out:
+        out = out.replace("--", "-")
+    return out.strip("-")[:90] or "team"
+
+
+def team_overwrites(guild: discord.Guild, role: discord.Role | None):
+    """Private to the team: hidden from everyone, open to the team role and the bot."""
+    ow = {guild.default_role: discord.PermissionOverwrite(view_channel=False)}
+    if role:
+        ow[role] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True,
+                                               connect=True, speak=True, stream=True)
+    ow[guild.me] = discord.PermissionOverwrite(view_channel=True, send_messages=True, embed_links=True,
+                                               manage_channels=True, manage_permissions=True, connect=True)
+    return ow
+
+
+async def _teams_category(guild: discord.Guild, db):
+    cid = db.get("teams_category_id")
+    cat = guild.get_channel(int(cid)) if cid else None
+    if isinstance(cat, discord.CategoryChannel):
+        return cat
+    cat = discord.utils.get(guild.categories, name=CATEGORY_NAME)
+    if cat is None:
+        cat = await guild.create_category(CATEGORY_NAME, reason="Competition team channels")
+    db.set("teams_category_id", cat.id)
+    return cat
+
+
+def team_channels(guild, team):
+    text = guild.get_channel(team["text_channel_id"]) if team.get("text_channel_id") else None
+    voice = guild.get_channel(team["voice_channel_id"]) if team.get("voice_channel_id") else None
+    return text, voice
+
+
+async def create_team_channels(guild: discord.Guild, db, team) -> tuple[list, str | None]:
+    """Make whichever of the team's text and voice channels are missing. Returns (channels, warning)."""
+    team = db.team(team["id"])
+    role, warn = await ensure_team_role(guild, db, team)
+    team = db.team(team["id"])
+    text, voice = team_channels(guild, team)
+    made = []
+    try:
+        cat = await _teams_category(guild, db)
+        ow = team_overwrites(guild, role)
+        if text is None:
+            text = await guild.create_text_channel(_slug(team["name"]), category=cat, overwrites=ow,
+                                                   topic=f"Private channel for team {team['name']}",
+                                                   reason="Competition team channel")
+            made.append(text)
+        if voice is None:
+            voice = await guild.create_voice_channel(f"{team['name']} VC"[:100], category=cat, overwrites=ow,
+                                                     reason="Competition team channel")
+            made.append(voice)
+    except discord.Forbidden:
+        return made, f"I couldn't create channels for **{team['name']}**. {CHANNEL_HELP}"
+    except discord.HTTPException as e:
+        return made, f"Couldn't create the team channels: {e}"
+    owned = bool(team["channels_owned"]) or bool(made)
+    db.set_team_channels(team["id"], text.id if text else None, voice.id if voice else None, owned)
+    if made and text in made:
+        try:
+            await text.send(embed=discord.Embed(
+                title=f"Welcome to {team['name']}'s private channel",
+                description="Only your team (and the admins) can see this channel and its voice chat. Plan away!",
+                color=team["color"]))
+        except discord.HTTPException:
+            pass
+    return made, warn
+
+
+async def link_team_channels(guild, db, team, text=None, voice=None, make_private=True) -> str | None:
+    """Use channels the admin already made. Optionally lock them to the team role."""
+    team = db.team(team["id"])
+    cur_text, cur_voice = team_channels(guild, team)
+    text, voice = text or cur_text, voice or cur_voice
+    db.set_team_channels(team["id"], text.id if text else None, voice.id if voice else None, False)
+    if make_private:
+        role, warn = await ensure_team_role(guild, db, db.team(team["id"]))
+        if warn:
+            return warn
+        try:
+            for ch in (text, voice):
+                if ch:
+                    await ch.edit(overwrites=team_overwrites(guild, role), reason="Competition team channel")
+        except discord.Forbidden:
+            return f"I linked the channels but couldn't change their permissions. {CHANNEL_HELP}"
+    return None
+
+
+async def sync_team_channel_permissions(guild, db, team) -> None:
+    """After a team's role changes, point its channels at the new role."""
+    team = db.team(team["id"])
+    role = guild.get_role(team["role_id"]) if team.get("role_id") else None
+    for ch in team_channels(guild, team):
+        if ch:
+            try:
+                await ch.edit(overwrites=team_overwrites(guild, role), reason="Competition team role changed")
+            except discord.HTTPException:
+                pass
+
+
+async def delete_team_channels(guild, db, team) -> str | None:
+    """Delete the team's channels if the bot created them; leave channels the admin linked alone."""
+    if not team.get("channels_owned"):
+        return None
+    failed = False
+    for ch in team_channels(guild, team):
+        if ch:
+            try:
+                await ch.delete(reason="Competition team deleted")
+            except discord.HTTPException:
+                failed = True
+    return "I couldn't delete the team's channels; remove them by hand." if failed else None
+
+
+async def welcome_to_team(guild, db, team, member, username):
+    """Say hello in the team's private channel when someone joins."""
+    if not guild or not member:
+        return
+    text, _ = team_channels(guild, db.team(team["id"]))
+    if text:
+        try:
+            await text.send(f"👋 Welcome {member.mention} (**{username}**) to **{team['name']}**!",
+                            allowed_mentions=discord.AllowedMentions(users=True))
+        except discord.HTTPException:
+            pass
 
 
 async def add_player(bot, guild, team, minecraft_name, member: discord.Member | None, self_join: bool,
@@ -103,6 +236,7 @@ async def add_player(bot, guild, team, minecraft_name, member: discord.Member | 
         warn = await give_team_role(guild, db, member, team)
         if warn:
             lines.append(f"⚠️ {warn}")
+        await welcome_to_team(guild, db, team, member, data["username"])
     if not data["visible"]:
         lines.append("⚠️ Wynncraft privacy settings are hiding this player's character data, so their XP "
                      "can't be counted until character data is allowed in their Wynncraft account's API settings.")
@@ -157,6 +291,7 @@ async def complete_sign_in(bot, attempt, profiles) -> tuple[bool, str]:
         db.set_discord(existing["uuid"], did, verified=True)
         if member:
             await give_team_role(guild, db, member, team)
+            await welcome_to_team(guild, db, team, member, existing["username"])
         if previous:
             await engine.announce(discord.Embed(
                 title="🔐 Account claim corrected",

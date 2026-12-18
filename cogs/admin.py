@@ -57,8 +57,10 @@ class Admin(commands.Cog):
 
     # ---------- teams ----------
     @admin.command(name="team-create", description="Create a team and its Discord role")
-    @app_commands.describe(name="Team name", color="Hex color, like #ff8800 (also used for the role)")
-    async def team_create(self, interaction: discord.Interaction, name: str, color: str | None = None):
+    @app_commands.describe(name="Team name", color="Hex color, like #ff8800 (also used for the role)",
+                           channels="Make a private text and voice channel for the team (default: yes)")
+    async def team_create(self, interaction: discord.Interaction, name: str, color: str | None = None,
+                          channels: bool = True):
         name = name.strip()[:50]
         if self.db.team_by_name(name):
             return await interaction.response.send_message("That team already exists.", ephemeral=True)
@@ -66,7 +68,14 @@ class Admin(commands.Cog):
         self.db.create_team(name, parse_color(color))
         team = self.db.team_by_name(name)
         role, warn = await actions.ensure_team_role(interaction.guild, self.db, team)
-        msg = f"✅ Created team **{name}**" + (f" with role {role.mention}." if role else ".")
+        msg = f"✅ Created team **{name}**" + (f" with role {role.mention}" if role else "")
+        if channels and role:
+            made, cwarn = await actions.create_team_channels(interaction.guild, self.db, team)
+            if made:
+                msg += " and private channels " + " ".join(c.mention for c in made)
+            if cwarn:
+                warn = (warn + "\n⚠️ " if warn else "") + cwarn
+        msg += "."
         if warn:
             msg += f"\n⚠️ {warn}"
         await interaction.followup.send(msg, allowed_mentions=discord.AllowedMentions.none())
@@ -96,12 +105,36 @@ class Admin(commands.Cog):
                     await member.add_roles(role, reason="Competition team role")
                 except discord.HTTPException:
                     problems.append(p["username"])
+        await actions.sync_team_channel_permissions(interaction.guild, self.db, t)
         msg = f"✅ **{t['name']}** now uses {role.mention}."
         if problems:
             msg += f"\n⚠️ Couldn't give it to: {', '.join(problems)}. {actions.ROLE_HELP}"
         await interaction.followup.send(msg, allowed_mentions=discord.AllowedMentions.none())
 
-    @admin.command(name="team-delete", description="Delete a team, its role, and remove its players")
+    @admin.command(name="team-channels", description="Create a team's missing channels, or link ones you already made")
+    @app_commands.describe(text="Existing text channel to use", voice="Existing voice channel to use",
+                           make_private="Lock linked channels to the team role (default: yes)")
+    @app_commands.autocomplete(team=team_autocomplete)
+    async def team_channels_cmd(self, interaction: discord.Interaction, team: str,
+                                text: discord.TextChannel | None = None, voice: discord.VoiceChannel | None = None,
+                                make_private: bool = True):
+        t = self.db.team_by_name(team)
+        if not t:
+            return await interaction.response.send_message("No such team.", ephemeral=True)
+        await interaction.response.defer()
+        if text or voice:
+            warn = await actions.link_team_channels(interaction.guild, self.db, t, text, voice, make_private)
+            linked = " ".join(c.mention for c in (text, voice) if c)
+            msg = f"🔗 **{t['name']}** now uses {linked}" + (" (private to the team)." if make_private and not warn else ".")
+        else:
+            made, warn = await actions.create_team_channels(interaction.guild, self.db, t)
+            msg = (f"✅ Made {' '.join(c.mention for c in made)} for **{t['name']}**." if made
+                   else f"**{t['name']}** already has both channels.")
+        if warn:
+            msg += f"\n⚠️ {warn}"
+        await interaction.followup.send(msg, allowed_mentions=discord.AllowedMentions.none())
+
+    @admin.command(name="team-delete", description="Delete a team, its role and channels, and remove its players")
     @app_commands.autocomplete(team=team_autocomplete)
     async def team_delete(self, interaction: discord.Interaction, team: str):
         t = self.db.team_by_name(team)
@@ -109,13 +142,16 @@ class Admin(commands.Cog):
             return await interaction.response.send_message("No such team.", ephemeral=True)
         await interaction.response.defer()
         role = interaction.guild.get_role(t["role_id"]) if t.get("role_id") else None
-        self.db.delete_team(t["id"])
         note = ""
+        cwarn = await actions.delete_team_channels(interaction.guild, self.db, t)
+        if cwarn:
+            note += f"\n⚠️ {cwarn}"
+        self.db.delete_team(t["id"])
         if role:
             try:
                 await role.delete(reason="Competition team deleted")
             except discord.HTTPException:
-                note = "\n⚠️ I couldn't delete the team's role; remove it by hand."
+                note += "\n⚠️ I couldn't delete the team's role; remove it by hand."
         await interaction.followup.send(f"🗑️ Deleted team **{t['name']}**.{note}")
         await self.engine.update_scoreboard()
 
@@ -164,6 +200,7 @@ class Admin(commands.Cog):
             try:
                 member = interaction.guild.get_member(p["discord_id"]) or await interaction.guild.fetch_member(p["discord_id"])
                 warn = await actions.give_team_role(interaction.guild, self.db, member, t)
+                await actions.welcome_to_team(interaction.guild, self.db, t, member, p["username"])
             except discord.HTTPException:
                 warn = "They're no longer in the server, so no role was given."
         await interaction.followup.send(f"↔️ Moved **{p['username']}** from **{old['name']}** to **{t['name']}**."

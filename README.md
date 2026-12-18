@@ -13,8 +13,8 @@ Everything can be done with buttons: a live scoreboard with a button panel stays
 1. **Create the bot.** Go to https://discord.com/developers/applications → *New Application* → *Bot* →
    *Reset Token* and copy the token.
 2. **Invite it.** *OAuth2 → URL Generator*: tick `bot` and `applications.commands`, then the permissions
-   **View Channels, Send Messages, Embed Links, Attach Files, Manage Messages** (to pin the scoreboard) and
-   **Manage Roles** (for team roles). Open the generated link and pick your server.
+   **View Channels, Send Messages, Embed Links, Attach Files, Manage Messages** (to pin the scoreboard),
+   **Manage Roles** (for team roles) and **Manage Channels** (for private team channels). Open the generated link and pick your server.
 3. **Role order.** In *Server Settings → Roles*, drag the bot's role **above** where team roles will go.
    Discord only lets a bot hand out roles below its own.
 4. **Install.** Requires Python 3.10+.
@@ -32,7 +32,7 @@ Admin commands need the Manage Server permission.
 
 ```
 /admin channel #competition-feed            results, lead changes, bounties, achievements
-/admin team-create name:Red color:#e74c3c   also creates a red "Red" role
+/admin team-create name:Red color:#e74c3c   also makes a "Red" role, #red and "Red VC" (private)
 /admin team-create name:Blue color:#3498db
 /admin scoreboard #competition              live scoreboard + button panel, pinned
 ```
@@ -58,6 +58,18 @@ Set the end however you like:
 ```
 
 End dates use the `TIMEZONE` in `.env` (default `America/Los_Angeles`).
+
+### Team channels
+
+`/admin team-create` also makes a private text channel and voice channel for the team, inside a **Teams**
+category (created if it doesn't exist). Only that team's role (plus admins and the bot) can see them, and
+the bot posts a welcome there whenever someone joins.
+
+- Skip it for a team with `channels:False`.
+- Already made channels by hand? Link them: `/admin team-channels team:Red text:#red-chat voice:Red VC`.
+  They're made private to the team (turn that off with `make_private:False`).
+- `/admin team-delete` deletes channels the bot created, but never channels you linked.
+- After `/admin team-role`, the channels follow the new role.
 
 ### Scoring
 
@@ -96,6 +108,7 @@ each team's XP that day, and the overall standings. They're bragging rights only
 |---|---|
 | `/admin team-create` / `team-delete` | Create or delete a team (and its role) |
 | `/admin team-role` | Use an existing role for a team, or recreate a deleted one |
+| `/admin team-channels` | Create a team's missing channels, or link channels you already made |
 | `/admin player-add` / `player-remove` / `player-move` | Manage rosters by hand |
 | `/admin name` | Rename the competition (default: The Ascension Cup) |
 | `/admin joining` | Open or close self-joining |
