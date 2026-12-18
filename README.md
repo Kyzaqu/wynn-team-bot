@@ -2,9 +2,9 @@
 
 A Discord bot for Wynncraft team XP competitions.
 
-Teams of up to 5 race to earn Wynncraft combat XP. The competition runs in rounds (24 hours by default).
-At the end of each round, the player who gained the most XP wins a point for their team. Admins can post
-bounties and team-vs-team challenges worth extra points. The team with the most points at the end wins.
+Teams of up to 5 race to earn Wynncraft combat XP over one stretch of time that you set (a length, like
+7 days, or an exact end date). Teams score points from player placings, a team XP bonus, XP milestones,
+and bounties and challenges you post. The team with the most points at the end wins.
 
 Everything can be done with buttons: a live scoreboard with a button panel stays pinned in your channel.
 
@@ -37,15 +37,58 @@ Admin commands need the Manage Server permission.
 /admin scoreboard #competition              live scoreboard + button panel, pinned
 ```
 
-Players then join themselves with the **Join a team** button or `/join`. They pick a team, type their
-Minecraft username, and get the team role. **Each person can only join one team**, and they can't switch
+Players then join themselves with the **Join a team** button or `/join`. They pick a team, sign in with
+Wynncraft (or type their Minecraft name if sign-in is off), and get the team role. **Each person can only join one team**, and they can't switch
 by themselves. You can still move them with `/admin player-move`.
 
 ```
 /admin check                                confirm every player's XP is visible
 /admin joining open:False                   (optional) lock the rosters
-/admin start round_hours:24 rounds:7        resets scores and starts round 1
+/admin start days:7                         resets scores and starts the clock
 ```
+
+Set the end however you like:
+
+```
+/admin start days:7                         lasts 7 days
+/admin start days:2 hours:12                lasts 2½ days
+/admin start end:2027-01-15 20:00           ends at an exact time (also: 1/15 8:00 PM)
+/admin end-time end:2027-01-20 20:00        move the end while it's running (or days:/hours: from now)
+/admin stop confirm:True                    end early; final points are awarded right away
+```
+
+End dates use the `TIMEZONE` in `.env` (default `America/Los_Angeles`).
+
+### Scoring
+
+A team's score adds up four things:
+
+| Part | When | Default |
+|---|---|---|
+| **Player placings** | At the end, every player is ranked by XP gained; each place earns points for their team | 1st 10, 2nd 8, 3rd 6, 4th 5, 5th 4, 6th 3, 7th 2, 8th 1 |
+| **Team XP bonus** | At the end, the teams with the most total XP get a bonus | 1st 10, 2nd 5, 3rd 3 |
+| **Milestones** | Live: every time a team's total XP passes another step | 1 point per 10M XP |
+| **Bounties & challenges** | Live: whatever points you set | — |
+
+While the competition runs, the leaderboard shows **projected** points: banked points plus what the current
+placings and XP bonus would give if it ended now. At the end those become real. Ties for the win go to the
+team with more total XP. Players tied on XP share a place.
+
+Change any of it with `/admin scoring`, for example:
+
+```
+/admin scoring                                        show the current values
+/admin scoring placement:15,10,7,5,3,2,1              points by player place
+/admin scoring team_xp_bonus:20,10,5                  bonus for the top XP teams
+/admin scoring milestone_xp:25000000                  1 point per 25M team XP (0 turns milestones off)
+```
+
+Changing the milestone size mid-competition doesn't take back points already paid out.
+
+### Daily highlights
+
+Every day at midnight the feed gets a **☀️ Day highlights** post: the day's top earner, the top 5,
+each team's XP that day, and the overall standings. They're bragging rights only, with no points.
 
 ### All admin commands
 
@@ -59,8 +102,10 @@ by themselves. You can still move them with `/admin player-move`.
 | `/admin verification` | Require (or stop requiring) Wynncraft sign-in to join |
 | `/admin channel` | Where announcements go |
 | `/admin scoreboard` | Post the live scoreboard in a channel |
-| `/admin start` / `stop` | Start (resets scores) or end the competition |
-| `/admin end-round` | Score the current round now |
+| `/admin start` | Start the competition (resets scores), with a length or an end date |
+| `/admin end-time` | Change when it ends |
+| `/admin stop` | End it now and award final points |
+| `/admin scoring` | See or change how points are awarded |
 | `/admin refresh` | Check everyone's XP right now |
 | `/admin check` | Find players whose XP is hidden |
 | `/admin points` | Manual point corrections |
@@ -95,27 +140,28 @@ The scoreboard panel's buttons (or `/menu`) give private answers that only you c
 
 | Button | Command | What it does |
 |---|---|---|
-| 🏆 Leaderboard | `/leaderboard` | Team standings |
-| ⏱️ Round | `/round` | The live race this round |
+| 🏆 Leaderboard | `/leaderboard` | Team standings with projected points |
+| 👤 Players | `/players`, `/today` | Every player ranked by XP, plus today's top earners |
 | 👥 Teams | `/team`, `/teams` | Flip through any team with ◀ ▶ or a dropdown |
 | 🙋 My stats | `/player` | Your stats, characters and achievements |
 | 🏅 Achievements | `/achievements` | Your progress on every achievement |
 | 🎯 Bounties | `/bounties` | Open bounties, challenges and who's closest |
-| 🔮 Predict | `/predict`, `/predictions` | Pick this round's winner |
+| 🔮 Predict | `/predict`, `/predictions` | Guess today's top earner |
 | 📈 Charts | `/chart` | Progress charts |
 | 🔔 Alerts | `/alerts` | DMs when someone overtakes you |
 | ➕ Join a team | `/join` | Sign up (one team only) |
 | | `/verify` | Prove your Minecraft account is yours (🔐) |
 
-Also: `/compare` (two teams head to head), `/history` (past round winners), `/rules`.
+Also: `/compare` (two teams head to head), `/history` (past days' top earners), `/rules`.
 
-**Predictions:** pick who will earn the most XP this round. You can change your pick until predictions close
-halfway through the round. Correct picks climb the `/predictions` leaderboard, which is separate from team points.
+**Predictions:** guess who will be **today's top earner**. You can change your pick until predictions close
+halfway through the day. Correct picks climb the `/predictions` leaderboard, which is separate from team points.
 
-**Overtake alerts:** the feed channel announces every lead change (and pings the player who lost the lead),
-with a 🚨 in the final hour. With 🔔 Alerts on, you also get a DM when someone passes you, at most once every 20 minutes.
+**Overtake alerts:** the feed channel announces a new #1 player (and pings whoever lost the spot) and a new
+leading team (pinging its role), with a 🚨 in the final hour. With 🔔 Alerts on, you also get a DM when
+someone passes you on the player leaderboard, at most once every 20 minutes.
 
-**Charts:** team points over time, team XP over time, XP per round by team, and each team's players.
+**Charts:** team points over time (projected), team XP over time, XP per day by team, and each team's players.
 
 ## Account verification (Wynncraft sign-in)
 
@@ -190,24 +236,21 @@ Edit `achievements.py` to rename them or change thresholds. The XP targets are g
 | ⚔️ | Grinder | Gain 10M XP |
 | 🔥 | No-Lifer | Gain 100M XP |
 | 👑 | Wynn Royalty | Gain 1B XP |
-| 💥 | Big Day | 10M XP in one round |
+| 💥 | Big Day | 10M XP in a single day |
 | ⬆️ | Level Up! | Gain a combat level |
 | 🏔️ | Peak Performance | Reach level 106 |
 | 🎭 | Jack of All Classes | Earn XP on 3 characters |
-| 🩸 | First Blood | Win round 1 |
-| 🏅 | Round Winner | Win a round |
-| 🎩 | Hat Trick | Win 3 rounds |
-| 🌟 | Legend | Win 10 rounds |
-| ☄️ | On Fire | Win 3 rounds in a row |
-| 📸 | Photo Finish | Win a round by under 5% |
-| 🏋️ | The Carry | Out-earn the rest of your team combined in a round |
-| 🔄 | Comeback Kid | Win a round while your team is last |
-| ⏰ | Clockwork | Earn XP in 7 rounds in a row |
+| 🥇 | Front Runner | Hold the #1 player spot |
+| 🧗 | Climber | Pass 5 players on the leaderboard (in total) |
+| ☀️ | Top of the Day | Be a day's top earner |
+| 📅 | Daily Grind | Earn XP 5 days in a row |
 | 🎯 | Bounty Hunter | Claim a bounty |
+| 🌟 | MVP | Finish as the #1 player |
+| 🏅 | Podium | Finish in the top 3 players |
+| 🏆 | Champions (team) | Win the competition |
+| 🥅 | On the Board (team) | Bank the team's first points |
 | ⚔️ | Duel Winners (team) | Win a team challenge |
-| 🥅 | On the Board (team) | Score the team's first point |
-| 🤝 | Full Squad (team) | Every member earns XP in the same round |
-| 🏰 | Dynasty (team) | Win 3 rounds in a row |
+| 🤝 | Full Squad (team) | Every member earns XP on the same day |
 | 🐝 | Hive Mind (team) | Gain 250M XP as a team |
 
 ## How XP is counted
@@ -215,8 +258,9 @@ Edit `achievements.py` to rename them or change thresholds. The XP targets are g
 - When the competition starts, or when someone joins later, the bot records each character's level and XP as their starting line.
 - Every 10 minutes it checks again and adds the difference. Combat XP counts across all characters; profession XP doesn't.
 - A character created during the competition counts from zero.
-- Ties for the most XP in a round give a point to each tied player's team.
-- If the bot is offline when a round ends, it scores that round as soon as it's back.
+- If the bot is offline, nothing is lost: the next check adds everything gained since the last one. If it's
+  offline when the competition ends, it takes a final reading and scores as soon as it's back, so XP gained
+  after the end time can still sneak in. Keep it running (or on a host) near the end.
 - Wynncraft players can hide their character data. The bot can't count hidden XP, and it warns them when they join.
 - Turn on **Account verification** (above) so nobody can claim a Minecraft account that isn't theirs.
 
@@ -227,9 +271,11 @@ Edit `achievements.py` to rename them or change thresholds. The XP targets are g
 | `COMPETITION_NAME` | The Ascension Cup | Starting name (`/admin name` overrides it) |
 | `POLL_MINUTES` | 10 | How often XP is checked |
 | `MAX_TEAM_SIZE` | 5 | Players per team |
-| `DEFAULT_ROUND_HOURS` | 24 | Round length if `/admin start` doesn't say |
-| `POINTS_PER_ROUND_WIN` | 1 | Points for winning a round |
-| `PREDICTION_LOCK_FRACTION` | 0.5 | How far into a round predictions close |
+| `TIMEZONE` | America/Los_Angeles | Time zone for end dates and when each day rolls over |
+| `PLACEMENT_POINTS` | 10,8,6,5,4,3,2,1 | Starting player placing points (`/admin scoring` overrides) |
+| `TEAM_XP_BONUS` | 10,5,3 | Starting team XP bonus (`/admin scoring` overrides) |
+| `MILESTONE_XP` | 10000000 | Starting milestone size; 0 = off (`/admin scoring` overrides) |
+| `PREDICTION_LOCK_FRACTION` | 0.5 | How far into each day predictions close |
 | `ALERT_COOLDOWN_MINUTES` | 20 | Minimum time between overtake DMs |
 | `WYNN_API_TOKEN` | — | Optional Wynncraft API token (higher rate limit) |
 | `WYNN_OAUTH_URL` | — | Turns on Wynncraft sign-in (see Account verification) |

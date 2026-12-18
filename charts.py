@@ -18,7 +18,7 @@ FALLBACK = ["#5865f2", "#57f287", "#fee75c", "#eb459e", "#ed4245", "#3ba55d", "#
 CHART_KINDS = {
     "points": "Team points over time",
     "xp": "Team XP over time",
-    "rounds": "XP per round, by team",
+    "rounds": "XP per day, by team",
     "players": "Players' XP over time (one team)",
 }
 
@@ -94,7 +94,7 @@ def line_chart(title, series, value="xp", step=False) -> io.BytesIO:
 def rounds_chart(title, rounds, teams) -> io.BytesIO:
     """rounds: [(round_number, {team_id: xp})]; teams: list of team dicts."""
     if not rounds or not teams:
-        return _empty(title, "No rounds yet.")
+        return _empty(title, "No days yet.")
     rounds = rounds[-12:]  # keep it readable
     fig, ax = _figure(title)
     width = 0.8 / len(teams)
@@ -102,7 +102,7 @@ def rounds_chart(title, rounds, teams) -> io.BytesIO:
         xs = [k + i * width - 0.4 + width / 2 for k in range(len(rounds))]
         ys = [r[1].get(t["id"], 0) for r in rounds]
         ax.bar(xs, ys, width=width * 0.92, label=t["name"], color=_color(t["color"], i))
-    ax.set_xticks(range(len(rounds)), [f"R{n}" for n, _ in rounds])
+    ax.set_xticks(range(len(rounds)), [f"Day {n}" for n, _ in rounds])
     ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: fmt_xp(v)))
     ax.grid(axis="x", visible=False)
     return _finish(fig, ax)
@@ -113,12 +113,12 @@ def prepare(db, kind, team_id=None):
     Call the returned function in a thread: drawing takes a moment."""
     teams = db.teams()
     if kind == "points":
-        return partial(line_chart, "Team points", [(t["name"], t["color"], db.history("t", t["id"])) for t in teams],
+        return partial(line_chart, "Team points (projected)", [(t["name"], t["color"], db.history("t", t["id"])) for t in teams],
                        value="points", step=True)
     if kind == "xp":
         return partial(line_chart, "Team XP gained", [(t["name"], t["color"], db.history("t", t["id"])) for t in teams])
     if kind == "rounds":
-        return partial(rounds_chart, "XP per round", db.team_xp_per_round(), teams)
+        return partial(rounds_chart, "XP per day", db.team_xp_per_round(), teams)
     if kind == "players":
         t = db.team(team_id) if team_id else (teams[0] if teams else None)
         if not t:

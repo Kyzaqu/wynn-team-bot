@@ -33,13 +33,17 @@ class Public(commands.Cog):
         await interaction.response.send_message(embed=embeds.scoreboard(self.db, self.engine),
                                                 view=views.PanelView(), ephemeral=True)
 
-    @app_commands.command(name="leaderboard", description="Team standings: points and XP")
+    @app_commands.command(name="leaderboard", description="Team standings: projected points and XP")
     async def leaderboard(self, interaction: discord.Interaction):
         await interaction.response.send_message(embed=embeds.leaderboard(self.db, self.engine))
 
-    @app_commands.command(name="round", description="Live race for the current round")
-    async def round(self, interaction: discord.Interaction):
-        await interaction.response.send_message(embed=embeds.round_race(self.db, self.engine))
+    @app_commands.command(name="today", description="Today's top earners (daily highlight race)")
+    async def today(self, interaction: discord.Interaction):
+        await interaction.response.send_message(embed=embeds.today(self.db, self.engine))
+
+    @app_commands.command(name="players", description="Every player ranked by XP gained, with the points their place is worth")
+    async def players(self, interaction: discord.Interaction):
+        await interaction.response.send_message(embed=embeds.players_board(self.db))
 
     @app_commands.command(name="teams", description="List every team and its players")
     async def teams(self, interaction: discord.Interaction):
@@ -86,7 +90,7 @@ class Public(commands.Cog):
             return await interaction.response.send_message(embed=embeds.achievements_player(self.db, p))
         await interaction.response.send_message(embed=embeds.achievements_all(self.db))
 
-    @app_commands.command(name="history", description="Winners of past rounds")
+    @app_commands.command(name="history", description="Past days' top earners")
     async def history(self, interaction: discord.Interaction):
         await interaction.response.send_message(embed=embeds.history(self.db))
 
@@ -128,7 +132,7 @@ class Public(commands.Cog):
             return await interaction.response.send_message(f"🔐 You're already verified as **{me['username']}**.", ephemeral=True)
         await views.start_sign_in(interaction, "verify")
 
-    @app_commands.command(name="predict", description="Predict who earns the most XP this round")
+    @app_commands.command(name="predict", description="Predict today's top XP earner")
     @app_commands.describe(player="Your pick (leave empty to choose from a menu)")
     @app_commands.autocomplete(player=player_autocomplete)
     async def predict(self, interaction: discord.Interaction, player: str | None = None):
@@ -139,7 +143,7 @@ class Public(commands.Cog):
             return await interaction.response.send_message(f"**{player}** isn't in the competition.", ephemeral=True)
         await views.make_prediction(interaction, p["uuid"])
 
-    @app_commands.command(name="predictions", description="This round's picks and the best predictors")
+    @app_commands.command(name="predictions", description="Today's picks and the best predictors")
     async def predictions(self, interaction: discord.Interaction):
         await interaction.response.send_message(embed=embeds.predictions(self.db, interaction.user.id))
 

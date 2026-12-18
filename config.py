@@ -20,11 +20,16 @@ POLL_MINUTES = float(os.getenv("POLL_MINUTES", "10"))
 REQUEST_DELAY = float(os.getenv("REQUEST_DELAY", "1.5"))
 
 MAX_TEAM_SIZE = int(os.getenv("MAX_TEAM_SIZE", "5"))
-DEFAULT_ROUND_HOURS = float(os.getenv("DEFAULT_ROUND_HOURS", "24"))
-# Points the round's top XP earner wins for their team.
-POINTS_PER_ROUND_WIN = int(os.getenv("POINTS_PER_ROUND_WIN", "1"))
 
-# Predictions close once this fraction of a round has passed (0.5 = halfway).
+# Time zone for end dates you type and for when each day's highlights roll over (midnight).
+TIMEZONE = os.getenv("TIMEZONE", "America/Los_Angeles")
+
+# Starting scoring values; change them any time in Discord with /admin scoring.
+PLACEMENT_POINTS = os.getenv("PLACEMENT_POINTS", "10,8,6,5,4,3,2,1")  # 1st, 2nd, 3rd... player by XP
+TEAM_XP_BONUS = os.getenv("TEAM_XP_BONUS", "10,5,3")                   # 1st, 2nd, 3rd team by total XP
+MILESTONE_XP = int(os.getenv("MILESTONE_XP", "10000000"))              # 1 point per this much team XP; 0 = off
+
+# Predictions for "today's top earner" close once this fraction of the day has passed.
 PREDICTION_LOCK_FRACTION = float(os.getenv("PREDICTION_LOCK_FRACTION", "0.5"))
 # Minimum minutes between overtake DMs to the same person.
 ALERT_COOLDOWN_MINUTES = float(os.getenv("ALERT_COOLDOWN_MINUTES", "20"))

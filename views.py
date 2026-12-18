@@ -30,9 +30,10 @@ class PanelView(discord.ui.View):
     async def leaderboard(self, i: discord.Interaction, _):
         await i.response.send_message(embed=embeds.leaderboard(_db(i), _engine(i)), ephemeral=True)
 
-    @discord.ui.button(label="Round", emoji="⏱️", style=discord.ButtonStyle.secondary, custom_id="panel:round", row=0)
-    async def round(self, i: discord.Interaction, _):
-        await i.response.send_message(embed=embeds.round_race(_db(i), _engine(i)), ephemeral=True)
+    @discord.ui.button(label="Players", emoji="👤", style=discord.ButtonStyle.secondary, custom_id="panel:players", row=0)
+    async def players(self, i: discord.Interaction, _):
+        await i.response.send_message(embeds=[embeds.players_board(_db(i)), embeds.today(_db(i), _engine(i))],
+                                      ephemeral=True)
 
     @discord.ui.button(label="Teams", emoji="👥", style=discord.ButtonStyle.secondary, custom_id="panel:teams", row=0)
     async def teams(self, i: discord.Interaction, _):
@@ -135,9 +136,9 @@ async def make_prediction(i: discord.Interaction, uuid: str, edit=False):
     db, engine = _db(i), _engine(i)
     rnd = db.current_round()
     if not engine.active or not rnd:
-        msg = "No round is running."
+        msg = "The competition isn't running."
     elif not predictions_open(rnd):
-        msg = f"Predictions for round {rnd['number']} are closed. Try again when the next round starts."
+        msg = "Predictions for today are closed. Try again tomorrow, right after midnight."
     else:
         p = db.player(uuid)
         if not p:
@@ -145,7 +146,7 @@ async def make_prediction(i: discord.Interaction, uuid: str, edit=False):
         else:
             db.set_prediction(rnd["id"], i.user.id, uuid)
             team = db.team(p["team_id"])
-            msg = (f"🔮 You picked **{p['username']}** ({team['name']}) to win round {rnd['number']}. "
+            msg = (f"🔮 You picked **{p['username']}** ({team['name']}) to be today's top earner. "
                    f"You can change your pick until <t:{embeds.prediction_lock_time(rnd)}:R>.")
     if edit:
         await i.response.edit_message(content=msg, embed=None, view=None)
@@ -168,7 +169,7 @@ class PredictView(discord.ui.View):
             sel.callback = team_cb
         else:
             teams = {t["id"]: t["name"] for t in db.teams()}
-            sel = discord.ui.Select(placeholder="Who will earn the most XP this round?", options=[
+            sel = discord.ui.Select(placeholder="Who will earn the most XP today?", options=[
                 discord.SelectOption(label=p["username"], value=p["uuid"], description=teams.get(p["team_id"], ""))
                 for p in players[:25]])
 
@@ -182,7 +183,7 @@ async def open_prediction_menu(i: discord.Interaction):
     db, engine = _db(i), _engine(i)
     rnd = db.current_round()
     if not engine.active or not rnd:
-        return await i.response.send_message("No round is running.", ephemeral=True)
+        return await i.response.send_message("The competition isn't running.", ephemeral=True)
     if not predictions_open(rnd):
         return await i.response.send_message(embed=embeds.predictions(db, i.user.id), ephemeral=True)
     if not db.players():

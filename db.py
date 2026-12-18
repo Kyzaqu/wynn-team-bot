@@ -79,7 +79,8 @@ CREATE INDEX IF NOT EXISTS history_idx ON history(kind, ref, ts);
 """
 
 # Columns added after the first version; applied to older databases on startup.
-MIGRATIONS = [("teams", "role_id", "INTEGER"), ("players", "verified", "INTEGER NOT NULL DEFAULT 0")]
+MIGRATIONS = [("teams", "role_id", "INTEGER"), ("players", "verified", "INTEGER NOT NULL DEFAULT 0"),
+              ("teams", "milestones", "INTEGER NOT NULL DEFAULT 0"), ("players", "passes", "INTEGER NOT NULL DEFAULT 0")]
 
 
 class DB:
@@ -147,6 +148,9 @@ class DB:
 
     def set_team_role(self, team_id, role_id):
         self.x("UPDATE teams SET role_id=? WHERE id=?", (role_id, team_id))
+
+    def set_team_milestones(self, team_id, value):
+        self.x("UPDATE teams SET milestones=? WHERE id=?", (value, team_id))
 
     def set_team_streak(self, team_id, value):
         self.x("UPDATE teams SET win_streak=? WHERE id=?", (value, team_id))
@@ -380,7 +384,8 @@ class DB:
         for table in ("rounds", "round_gains", "char_gains", "achievements", "char_snapshots", "point_log",
                       "predictions", "predictor_scores", "history", "bounty_baselines", "challenge_baselines"):
             self.x(f"DELETE FROM {table}")
-        self.x("UPDATE players SET total_gained=0, round_wins=0, win_streak=0, active_streak=0, best_round=0")
-        self.x("UPDATE teams SET points=0, win_streak=0")
+        self.x("UPDATE players SET total_gained=0, round_wins=0, win_streak=0, active_streak=0, best_round=0, passes=0")
+        self.x("UPDATE teams SET points=0, win_streak=0, milestones=0")
+        self.set("final_scored", 0)
         self.x("UPDATE bounties SET status='cancelled' WHERE status='active'")
         self.x("UPDATE challenges SET status='cancelled' WHERE status='active'")

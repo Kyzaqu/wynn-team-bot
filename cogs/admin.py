@@ -9,6 +9,7 @@ from discord.ext import commands
 import actions
 import config
 import embeds
+import scoring
 from cogs.public import player_autocomplete, team_autocomplete
 from utils import parse_color
 from views import PanelView
@@ -229,19 +230,26 @@ class Admin(commands.Cog):
             ephemeral=True)
 
     # ---------- competition ----------
+    END_HELP = {"days": "How many days it lasts (e.g. 7)", "hours": "Extra hours (e.g. 12)",
+                "end": f"Or an exact end, like 2027-01-15 20:00 or 1/15 8:00 PM ({config.TIMEZONE})"}
+
     @admin.command(name="start", description="Start a new competition (resets all scores)")
-    @app_commands.describe(round_hours="Length of each round in hours (default 24)",
-                           rounds="Number of rounds; 0 keeps going until /admin stop")
+    @app_commands.describe(**END_HELP)
     async def start(self, interaction: discord.Interaction,
-                    round_hours: app_commands.Range[float, 0.25, 720.0] = config.DEFAULT_ROUND_HOURS,
-                    rounds: app_commands.Range[int, 0, 1000] = 0):
+                    days: app_commands.Range[float, 0.0, 365.0] | None = None,
+                    hours: app_commands.Range[float, 0.0, 8760.0] | None = None,
+                    end: str | None = None):
         if self.engine.active:
             return await interaction.response.send_message("A competition is already running. Use `/admin stop` first.", ephemeral=True)
         if not self.db.players():
             return await interaction.response.send_message("Add teams and players first.", ephemeral=True)
+        try:
+            ends_at = scoring.resolve_end(days, hours, end)
+        except ValueError as e:
+            return await interaction.response.send_message(f"⚠️ {e}", ephemeral=True)
         await interaction.response.defer()
-        problems = await self.engine.start_competition(round_hours, rounds)
-        msg = "🚀 Competition started. Everyone's current XP is the starting line."
+        problems = await self.engine.start_competition(ends_at)
+        msg = f"🚀 Competition started! It ends <t:{ends_at}:f> (<t:{ends_at}:R>). Everyone's current XP is the starting line."
         if not self.db.get("channel"):
             msg += "\nTip: set an announcement channel with `/admin channel`."
         if not self.db.get("scoreboard_message"):
@@ -250,22 +258,61 @@ class Admin(commands.Cog):
             msg += "\n⚠️ Problems with some players:\n" + "\n".join(f"• {p}" for p in problems)
         await interaction.followup.send(msg[:2000])
 
-    @admin.command(name="stop", description="End the competition now and announce the final standings")
-    async def stop(self, interaction: discord.Interaction):
+    @admin.command(name="end-time", description="Change when the running competition ends")
+    @app_commands.describe(days="New length: days from now", hours="New length: extra hours from now",
+                           end=END_HELP["end"])
+    async def end_time(self, interaction: discord.Interaction,
+                       days: app_commands.Range[float, 0.0, 365.0] | None = None,
+                       hours: app_commands.Range[float, 0.0, 8760.0] | None = None,
+                       end: str | None = None):
         if not self.engine.active:
-            return await interaction.response.send_message("No competition is running.", ephemeral=True)
+            return await interaction.response.send_message("No competition is running. Use `/admin start`.", ephemeral=True)
+        try:
+            ends_at = scoring.resolve_end(days, hours, end)
+        except ValueError as e:
+            return await interaction.response.send_message(f"⚠️ {e}", ephemeral=True)
         await interaction.response.defer()
-        async with self.engine.lock:
-            await self.engine.finish_competition()
-        await interaction.followup.send("🛑 Competition ended. Final standings were announced.")
+        await self.engine.set_end(ends_at)
+        await interaction.followup.send(f"⏰ The competition now ends <t:{ends_at}:f> (<t:{ends_at}:R>).")
 
-    @admin.command(name="end-round", description="Close the current round now and score it")
-    async def end_round(self, interaction: discord.Interaction):
+    @admin.command(name="stop", description="End the competition now: final points are awarded and the winner announced")
+    async def stop(self, interaction: discord.Interaction, confirm: bool):
+        if not confirm:
+            return await interaction.response.send_message("Nothing changed. Set `confirm` to True to end it now.", ephemeral=True)
         if not self.engine.active:
             return await interaction.response.send_message("No competition is running.", ephemeral=True)
         await interaction.response.defer()
-        await self.engine.force_end_round()
-        await interaction.followup.send("🏁 Round closed and scored.")
+        await self.engine.end_now()
+        await interaction.followup.send("🏁 Competition ended. Final results were announced.")
+
+    @admin.command(name="scoring", description="See or change how points are awarded")
+    @app_commands.describe(
+        placement="Points by player place, best first, e.g. 10,8,6,5,4,3,2,1",
+        team_xp_bonus="Bonus for the teams with the most total XP, e.g. 10,5,3",
+        milestone_xp="Team XP per milestone point, e.g. 10000000 (0 = no milestones)")
+    async def scoring_cmd(self, interaction: discord.Interaction, placement: str | None = None,
+                          team_xp_bonus: str | None = None,
+                          milestone_xp: app_commands.Range[int, 0, 10_000_000_000] | None = None):
+        for label, value in (("placement", placement), ("team_xp_bonus", team_xp_bonus)):
+            if value is not None and not all(x.strip().isdigit() for x in value.split(",") if x.strip()):
+                return await interaction.response.send_message(
+                    f"⚠️ `{label}` should be whole numbers separated by commas, like `10,8,6`.", ephemeral=True)
+        if placement is not None:
+            self.db.set("placement_points", placement)
+        if team_xp_bonus is not None:
+            self.db.set("team_xp_bonus", team_xp_bonus)
+        if milestone_xp is not None:
+            if self.engine.active and milestone_xp:
+                # keep milestones already paid out: only future crossings of the new size score
+                for t in self.db.teams():
+                    self.db.set_team_milestones(t["id"], t["total_gained"] // milestone_xp)
+            self.db.set("milestone_xp", milestone_xp)
+        changed = any(v is not None for v in (placement, team_xp_bonus, milestone_xp))
+        e = embeds.scoring_embed(self.db)
+        e.title = "🧮 Scoring updated" if changed else "🧮 Current scoring"
+        await interaction.response.send_message(embed=e)
+        if changed:
+            await self.engine.update_scoreboard()
 
     @admin.command(name="refresh", description="Check everyone's XP right now")
     async def refresh(self, interaction: discord.Interaction):
